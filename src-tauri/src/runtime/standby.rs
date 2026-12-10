@@ -18,6 +18,47 @@ struct Command {
     action: String,
 }
 
+async fn confirm_paired_start(
+    runtime: &Runtime,
+    wake_peer: impl std::future::Future<Output = Result<()>>,
+    connection_grace: Duration,
+) -> Result<()> {
+    let mut updates = runtime.updates.subscribe();
+    let authenticated = async {
+        loop {
+            {
+                // Published snapshots can lag a previous stop and restart.
+                let inner = runtime.inner.lock().await;
+                let state = &inner.state;
+                if state.running
+                    && state.connected
+                    && state.connection.as_ref().is_some_and(|connection| {
+                        connection["authenticated"].as_bool() == Some(true)
+                    })
+                {
+                    return Ok(());
+                }
+            }
+            updates.changed().await?;
+        }
+    };
+    tokio::pin!(authenticated);
+    tokio::select! {
+        result = &mut authenticated => result,
+        result = wake_peer => {
+            // The normal connection may still be completing discovery even
+            // after the standby request has exhausted its candidates.
+            match result {
+                Ok(()) => Ok(()),
+                Err(error) => match tokio::time::timeout(connection_grace, authenticated).await {
+                    Ok(Ok(())) => Ok(()),
+                    _ => Err(error),
+                },
+            }
+        }
+    }
+}
+
 impl Runtime {
     pub(super) fn start_standby(self: &Arc<Self>) {
         let this = self.clone();
@@ -263,7 +304,14 @@ impl Runtime {
             state.has_saved_pairing && pairing.as_ref().is_none_or(|p| p.trim().is_empty());
         self.start(pairing).await?;
         if state.config.mode == OperationMode::Sharing && paired {
-            if let Err(error) = self.peer_lifecycle("start").await {
+            // A fully identified control session proves the paired app is already sharing.
+            if let Err(error) = confirm_paired_start(
+                self,
+                self.peer_lifecycle("start"),
+                Duration::from_secs(8),
+            )
+            .await
+            {
                 if let Err(restore) = self.stop_local().await {
                     self.log("error", &format!("开启失败后恢复本机输出失败：{restore:#}"))
                         .await;
@@ -315,6 +363,67 @@ fn authorize(config: &Config, pin: Option<&Pin>, command: &Command) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn paired_start_accepts_authenticated_control_when_standby_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = super::super::pointer_bridge::tests::fixture(dir.path(), "client");
+        // Simulate a published snapshot left over from a previous session.
+        let mut stale = runtime.snapshot().await;
+        stale.connection = Some(json!({"authenticated":true}));
+        runtime.updates.send_replace(stale);
+        let (standby_attempted, attempted) = tokio::sync::oneshot::channel();
+        let start = tokio::spawn({
+            let runtime = runtime.clone();
+            async move {
+                confirm_paired_start(
+                    &runtime,
+                    async {
+                        standby_attempted.send(()).unwrap();
+                        bail!("待命端口不可达")
+                    },
+                    Duration::from_secs(1),
+                )
+                .await
+            }
+        });
+        attempted.await.unwrap();
+        assert!(!start.is_finished(), "设备识别尚未完成");
+        runtime.inner.lock().await.state.connection = Some(json!({"authenticated":true}));
+        runtime.updates.send_replace(runtime.snapshot().await);
+        start.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn established_control_connection_does_not_wait_for_standby() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = super::super::pointer_bridge::tests::fixture(dir.path(), "client");
+        runtime.inner.lock().await.state.connection = Some(json!({"authenticated":true}));
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            confirm_paired_start(&runtime, std::future::pending(), Duration::ZERO),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn paired_start_preserves_standby_result_without_a_control_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = super::super::pointer_bridge::tests::fixture(dir.path(), "client");
+        confirm_paired_start(&runtime, async { Ok(()) }, Duration::ZERO)
+            .await
+            .unwrap();
+        let error = confirm_paired_start(
+            &runtime,
+            async { bail!("待命端口不可达") },
+            Duration::ZERO,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.to_string(), "待命端口不可达");
+    }
 
     async fn request(runtime: &Arc<Runtime>, command: &Command, key: [u8; 32]) -> Result<Value> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
