@@ -187,6 +187,7 @@ impl Runtime {
             match &result {
                 Ok(device) => {
                     i.state.display_device_id = Some(device.clone());
+                    i.confirmed_primary_source = Some(device.clone());
                     // Retain the existing status on the wire for older peers.
                     i.state.display_status = "commanded".into();
                     i.state.display_source = Some(DisplaySource::Ddc {
@@ -320,6 +321,9 @@ impl Runtime {
             s.display_source = Some(DisplaySource::Manual {
                 device: target.clone(),
             });
+            if s.config.display_method == DisplayMethod::Ddc {
+                i.confirmed_primary_source = Some(target.clone());
+            }
         }
         // A current user observation can resolve a pending wake read failure.
         let mut recovery = self.display_recovery.lock().await;

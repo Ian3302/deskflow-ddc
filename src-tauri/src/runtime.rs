@@ -228,6 +228,8 @@ struct Inner {
     diagnostics: Diagnostics,
     sequence: u64,
     diagnostic_line: Option<(String, u64, std::time::Instant)>,
+    input_connected_before: bool,
+    confirmed_primary_source: Option<String>,
 }
 impl Inner {
     fn replace_pairing(&mut self, code: String) -> Result<()> {
@@ -235,6 +237,7 @@ impl Inner {
         self.store.set_pairing(code.clone())?;
         self.diagnostics.protect(code.clone());
         self.state.pairing_changed(code);
+        self.confirmed_primary_source = None;
         Ok(())
     }
 }
@@ -325,6 +328,8 @@ impl Runtime {
                 diagnostics,
                 sequence: 0,
                 diagnostic_line: None,
+                input_connected_before: false,
+                confirmed_primary_source: None,
             }),
             platform: Platform::new(resources),
             discovery: Mutex::new(None),
@@ -954,6 +959,8 @@ impl Runtime {
             // known source so the next switch uses the currently visible side.
             // An interrupted switch stays uncertain until explicit recovery.
             i.state.control_disconnected();
+            i.input_connected_before = false;
+            i.confirmed_primary_source = None;
         }
         self.transfers.reset_network();
         self.command_pending.store(false, Ordering::Release);

@@ -247,6 +247,8 @@ pub(super) mod tests {
                 diagnostics,
                 sequence: 0,
                 diagnostic_line: None,
+                input_connected_before: false,
+                confirmed_primary_source: None,
             }),
             platform: Platform::new(directory.join("no-native-binaries")),
             discovery: Mutex::new(None),
