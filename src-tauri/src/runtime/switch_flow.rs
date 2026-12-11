@@ -591,6 +591,7 @@ impl Runtime {
             "正在切换，请稍后"
         );
         let started = std::time::Instant::now();
+        let confirmation_timeout = Duration::from_secs(if connection.is_some() { 4 } else { 12 });
         let result=async {
             let mut completed=self.completed.subscribe();
             ensure!(self.current(link),"共享会话已结束");
@@ -620,7 +621,7 @@ impl Runtime {
                         None => std::future::pending().await,
                     }
                 }=>bail!("键鼠引擎已断开"),
-                result=tokio::time::timeout(Duration::from_secs(12),wait)=>result.context("未收到 Deskflow 键鼠转移确认；请停止共享后重新连接，若再次发生请导出诊断日志")?,
+                result=tokio::time::timeout(confirmation_timeout,wait)=>result.context("未收到 Deskflow 键鼠转移确认；请停止共享后重新连接，若再次发生请导出诊断日志")?,
             }?;
             if let Some(position) = cross.filter(|_| gated_edge && !native_edge) {
                 // This destination has no unconditional native edge. Transfer

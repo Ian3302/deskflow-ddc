@@ -455,13 +455,14 @@ mod tests {
 
         // 1 and 3 are receiver and provider primary inputs. The second display
         // deliberately disagrees with the primary when the primary shows receiver.
-        for (input, remote_input, previous, transfer) in [
-            ("1", None, None, true),
-            ("3", None, Some("receiver"), false),
-            ("", Some("receiver"), None, true),
-            ("", None, Some("receiver"), true),
-            ("", None, None, false),
-            ("3", Some("receiver"), Some("receiver"), false),
+        for (input, remote_input, previous, transfer, confirm) in [
+            ("1", None, None, true, true),
+            ("3", None, Some("receiver"), false, false),
+            ("", Some("receiver"), None, true, true),
+            ("", None, Some("receiver"), true, true),
+            ("", None, None, false, false),
+            ("3", Some("receiver"), Some("receiver"), false, false),
+            ("1", None, None, true, false),
         ] {
             let directory = tempfile::tempdir().unwrap();
             let runtime = fixture(directory.path(), "host");
@@ -540,6 +541,10 @@ mod tests {
                         runtime.snapshot().await.active_device_id.as_deref(),
                         Some(provider.as_str())
                     );
+                    if !confirm {
+                        connection.cancel();
+                        return;
+                    }
                     runtime
                         .observe_transition(
                             &link,
@@ -556,7 +561,7 @@ mod tests {
             let state = runtime.snapshot().await;
             assert_eq!(
                 state.active_device_id.as_deref(),
-                Some(if transfer {
+                Some(if confirm {
                     "receiver"
                 } else {
                     provider.as_str()
@@ -572,6 +577,8 @@ mod tests {
                 assert_eq!(std::fs::read_to_string(marker).unwrap(), "peer\n");
             }
             assert!(!runtime.switch_protection.busy());
+            assert!(!runtime.command_pending.load(Ordering::Acquire));
+            assert_eq!(runtime.keyboard_pending.load(Ordering::Acquire), 0);
             assert!(state.last_error.is_none());
             link.session.close();
             remote_task.await.unwrap();

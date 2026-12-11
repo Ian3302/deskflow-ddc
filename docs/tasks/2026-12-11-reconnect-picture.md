@@ -18,7 +18,7 @@
 ## 验证与遗留事项
 
 - 通过重连回归用例，包含主副屏不一致、两端主屏读数冲突、读不到主屏及确认历史回退。用例检查接收端未确认前的归属及没有发送 DDC 写入。
-- `pnpm typecheck`、`pnpm test`（85 项）和 `pnpm test:native` 通过。工作树使用仓库锁定的 pnpm 11.8.0。
+- `pnpm typecheck`、`pnpm test`（85 项）、`pnpm test:native` 和 `pnpm build:web` 通过。工作树使用仓库锁定的 pnpm 11.8.0。
 - 完整 Rust 串行回归正在执行。
 - 未替换使用中的两端安装，尚未进行实体双屏与物理键鼠复验。最初导致连接中断的原因尚未确认。
-- PR 待创建。
+- [PR #9](https://github.com/Ian3302/deskflow-ddc/pull/9) 已创建，等待检查与合并。
