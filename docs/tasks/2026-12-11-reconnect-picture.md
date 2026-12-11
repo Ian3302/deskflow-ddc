@@ -20,5 +20,7 @@
 - 通过重连回归用例，包含主副屏不一致、两端主屏读数冲突、读不到主屏及确认历史回退。用例检查接收端未确认前的归属及没有发送 DDC 写入。
 - `pnpm typecheck`、`pnpm test`（85 项）、`pnpm test:native` 和 `pnpm build:web` 通过。工作树使用仓库锁定的 pnpm 11.8.0。
 - `cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features --lib -- --test-threads=1` 全部 207 项通过。改动文件的 Rust 格式检查和 `git diff --check` 通过。
+- Mac 本机完成 `pnpm prepare:engine`、完整桌面 Rust 测试（221 项单元测试、3 项监护进程测试）、内置引擎冒烟测试和 `pnpm pack:mac`。应用包已复制到 Mac 的下载文件夹，校验本地签名、版本及可执行文件 SHA-256。
+- Windows 从同一代码提交 `884698c` 打包的源码已准备好，由 SSH 传入 Windows 本机编译。当前等待 SSH 登录。
 - 未替换使用中的两端安装，尚未进行实体双屏与物理键鼠复验。最初导致连接中断的原因尚未确认。
-- [PR #9](https://github.com/Ian3302/deskflow-ddc/pull/9) 已准备评审，等待检查与合并。[macOS 和 Windows 检查](https://github.com/Ian3302/deskflow-ddc/actions/runs/48702233973)和 [Ubuntu 检查](https://github.com/Ian3302/deskflow-ddc/actions/runs/48702234109)验证代码提交 `884698c`。
+- [PR #9](https://github.com/Ian3302/deskflow-ddc/pull/9) 已准备评审，可合并。[Ubuntu 检查](https://github.com/Ian3302/deskflow-ddc/actions/runs/48702234109)及 [Windows 检查](https://github.com/Ian3302/deskflow-ddc/actions/runs/48702233973)已通过。按用户要求取消尚在排队的 GitHub macOS 任务，由本机验证，交付包均由各自电脑编译。
