@@ -255,6 +255,12 @@ impl Runtime {
         {
             return false;
         }
+        if let Some(link) = link.filter(|_| observed) {
+            let mut i = self.inner.lock().await;
+            if self.current(link) {
+                i.confirmed_primary_source = Some(target.into());
+            }
+        }
         self.trace(
             "display.settleCompleted",
             json!({

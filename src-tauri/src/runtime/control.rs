@@ -664,12 +664,14 @@ impl Runtime {
                 self.restore_output(request).await?;
                 Ok(json!(true))
             }
-            "get-input-source" => {
+            "get-input-source" | "get-primary-input-source" => {
                 ensure!(
                     self.snapshot().await.config.display_method == DisplayMethod::Ddc,
                     "自动选源模式不读取 DDC 输入"
                 );
-                let source = self.read_display_source(&peer.id.to_string()).await?;
+                let source = self
+                    .read_ddc_source(&peer.id.to_string(), method == "get-primary-input-source")
+                    .await?;
                 ensure!(self.current(link), "共享会话已结束");
                 Ok(json!(source))
             }

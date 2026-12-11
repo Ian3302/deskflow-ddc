@@ -50,9 +50,20 @@ impl DisplayRecovery {
     }
 }
 
+#[derive(Debug)]
+pub(super) struct ConflictingReadback;
+
+impl std::fmt::Display for ConflictingReadback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("两端读取的输入源不一致，暂时无法确认当前输入源，请稍后重试")
+    }
+}
+
+impl std::error::Error for ConflictingReadback {}
+
 fn agree_source(local: Option<String>, remote: Option<String>) -> Result<String> {
     match (local, remote) {
-        (Some(a), Some(b)) if a != b => bail!("两端读取的输入源不一致，暂时无法确认当前输入源，请稍后重试"),
+        (Some(a), Some(b)) if a != b => Err(ConflictingReadback.into()),
         (Some(source), _) | (_, Some(source)) => Ok(source),
         _ => bail!("显示器连接可能尚未恢复，暂时无法读取当前输入源，请稍后重试；不会依据休眠前的记录猜测切换方向"),
     }
@@ -60,12 +71,21 @@ fn agree_source(local: Option<String>, remote: Option<String>) -> Result<String>
 
 impl Runtime {
     pub(super) async fn query_display_source(&self, link: &Link) -> Result<String> {
+        self.query_ddc_source(link, false).await
+    }
+
+    pub(super) async fn query_ddc_source(&self, link: &Link, primary_only: bool) -> Result<String> {
         let s = self.snapshot().await;
         let peer = &s.peer.as_ref().context("对端未连接")?.id;
+        let method = if primary_only {
+            "get-primary-input-source"
+        } else {
+            "get-input-source"
+        };
         let (local, remote) = tokio::join!(
-            self.read_display_source(peer),
+            self.read_ddc_source(peer, primary_only),
             link.session
-                .request("get-input-source", Value::Null, Duration::from_secs(4))
+                .request(method, Value::Null, Duration::from_secs(4))
         );
         ensure!(self.current(link), "共享会话已结束");
         let remote = remote.and_then(|value| {
@@ -78,7 +98,7 @@ impl Runtime {
             );
             Ok(source)
         });
-        self.trace("display.sourceRead", json!({"local":local.as_ref().ok(),"remote":remote.as_ref().ok(),
+        self.trace("display.sourceRead", json!({"local":local.as_ref().ok(),"remote":remote.as_ref().ok(),"primaryOnly":primary_only,
             "localError":local.as_ref().err().map(|e|e.to_string()),"remoteError":remote.as_ref().err().map(|e|e.to_string()),"pictureVerified":false})).await;
         agree_source(local.ok().flatten(), remote.ok().flatten())
     }
@@ -99,6 +119,7 @@ impl Runtime {
         // Keep the existing status understood by the UI and control protocol.
         // This is a routing observation, never proof of the physical picture.
         i.state.display_status = "commanded".into();
+        i.confirmed_primary_source = Some(source.clone());
         recovery.detected = Some(token);
         Ok(source)
     }

@@ -2,6 +2,14 @@ use super::*;
 
 impl Runtime {
     pub(super) async fn read_display_source(&self, peer_id: &str) -> Result<Option<String>> {
+        self.read_ddc_source(peer_id, false).await
+    }
+
+    pub(super) async fn read_ddc_source(
+        &self,
+        peer_id: &str,
+        primary_only: bool,
+    ) -> Result<Option<String>> {
         let s = self.snapshot().await;
         let value = self.platform.current_input(&s.config.display_id).await?;
         let source = value.and_then(|value| {
@@ -13,7 +21,7 @@ impl Runtime {
                 None
             }
         });
-        if let Some(second) = s.config.shared_second_display() {
+        if let Some(second) = s.config.shared_second_display().filter(|_| !primary_only) {
             let read = self.platform.current_input(&second.display_id).await?;
             let expected = source.map(|local| {
                 if local {
@@ -47,6 +55,15 @@ impl Runtime {
         } else {
             Some(initial.device_id.as_str())
         };
+        {
+            let mut i = self.inner.lock().await;
+            ensure!(self.current(link), "共享会话已结束");
+            // A command to the other input can invalidate our last observation
+            // even when neither endpoint can read back the result.
+            if i.confirmed_primary_source.as_deref() != Some(target) {
+                i.confirmed_primary_source = None;
+            }
+        }
         if !dual {
             let result = self
                 .write_one_display(link, source, alternate, target, false)
@@ -509,10 +526,23 @@ impl Runtime {
         target: String,
         cross: Option<f64>,
     ) -> Result<()> {
+        self.keyboard_switch_on(link, target, cross, None).await
+    }
+
+    pub(super) async fn keyboard_switch_on(
+        &self,
+        link: &Arc<Link>,
+        target: String,
+        cross: Option<f64>,
+        connection: Option<&CancellationToken>,
+    ) -> Result<()> {
         // Serialize the owner check and injection with transition effects. Drop
         // this before awaiting completion so the observer can acknowledge it.
         let effects = self.effects.lock().await;
-        ensure!(self.current(link), "共享会话已结束");
+        ensure!(
+            self.current(link) && connection.is_none_or(|token| !token.is_cancelled()),
+            "共享会话已结束"
+        );
         let s = self.snapshot().await;
         ensure!(
             s.engine == "ready" && (!s.switching || self.switch_protection.settling()),
@@ -561,6 +591,7 @@ impl Runtime {
             "正在切换，请稍后"
         );
         let started = std::time::Instant::now();
+        let confirmation_timeout = Duration::from_secs(if connection.is_some() { 4 } else { 12 });
         let result=async {
             let mut completed=self.completed.subscribe();
             ensure!(self.current(link),"共享会话已结束");
@@ -582,8 +613,15 @@ impl Runtime {
                 }
             };
             tokio::select! {
+                biased;
                 _=link.session.closed.cancelled()=>bail!("共享会话已结束"),
-                result=tokio::time::timeout(Duration::from_secs(12),wait)=>result.context("未收到 Deskflow 键鼠转移确认；请停止共享后重新连接，若再次发生请导出诊断日志")?,
+                _=async {
+                    match connection {
+                        Some(token) => token.cancelled().await,
+                        None => std::future::pending().await,
+                    }
+                }=>bail!("键鼠引擎已断开"),
+                result=tokio::time::timeout(confirmation_timeout,wait)=>result.context("未收到 Deskflow 键鼠转移确认；请停止共享后重新连接，若再次发生请导出诊断日志")?,
             }?;
             if let Some(position) = cross.filter(|_| gated_edge && !native_edge) {
                 // This destination has no unconditional native edge. Transfer
@@ -602,7 +640,11 @@ impl Runtime {
         self.keyboard_pending
             .compare_exchange(link.id, 0, Ordering::AcqRel, Ordering::Acquire)
             .ok();
-        let diagnostics = if result.is_err() && self.current(link) && platform() == "darwin" {
+        let diagnostics = if result.is_err()
+            && self.current(link)
+            && connection.is_none_or(|token| !token.is_cancelled())
+            && platform() == "darwin"
+        {
             match tokio::time::timeout(Duration::from_secs(1), self.platform.input_diagnostics())
                 .await
             {
