@@ -19,6 +19,6 @@
 
 - 通过重连回归用例，包含主副屏不一致、两端主屏读数冲突、读不到主屏及确认历史回退。用例检查接收端未确认前的归属及没有发送 DDC 写入。
 - `pnpm typecheck`、`pnpm test`（85 项）、`pnpm test:native` 和 `pnpm build:web` 通过。工作树使用仓库锁定的 pnpm 11.8.0。
-- 完整 Rust 串行回归正在执行。
+- `cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features --lib -- --test-threads=1` 全部 207 项通过。改动文件的 Rust 格式检查和 `git diff --check` 通过。
 - 未替换使用中的两端安装，尚未进行实体双屏与物理键鼠复验。最初导致连接中断的原因尚未确认。
-- [PR #9](https://github.com/Ian3302/deskflow-ddc/pull/9) 已创建，等待检查与合并。
+- [PR #9](https://github.com/Ian3302/deskflow-ddc/pull/9) 已准备评审，等待检查与合并。[macOS 和 Windows 检查](https://github.com/Ian3302/deskflow-ddc/actions/runs/48702233973)和 [Ubuntu 检查](https://github.com/Ian3302/deskflow-ddc/actions/runs/48702234109)验证代码提交 `884698c`。
