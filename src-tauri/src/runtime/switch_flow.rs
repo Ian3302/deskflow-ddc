@@ -640,7 +640,11 @@ impl Runtime {
         self.keyboard_pending
             .compare_exchange(link.id, 0, Ordering::AcqRel, Ordering::Acquire)
             .ok();
-        let diagnostics = if result.is_err() && self.current(link) && platform() == "darwin" {
+        let diagnostics = if result.is_err()
+            && self.current(link)
+            && connection.is_none_or(|token| !token.is_cancelled())
+            && platform() == "darwin"
+        {
             match tokio::time::timeout(Duration::from_secs(1), self.platform.input_diagnostics())
                 .await
             {
